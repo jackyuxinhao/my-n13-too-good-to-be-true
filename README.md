@@ -32,3 +32,23 @@ The chart plots the chance that all k studies are significant (power multiplied 
 - Assumes equal effect and equal n across studies, independent studies and no selective reporting.
 - The 0.10 line is an illustrative threshold, not a result.
 - A low probability signals a problem with the reporting, not which questionable practice caused it.
+
+## My extension
+**What changed:** a fourth slider, *Non-significant studies left unreported* (0-100%, start 0%), adds a file drawer. Each non-significant study is left unreported with that probability; significant studies are always reported. Two new cards and a third chart line show how often a *published* paper that reports k studies shows all k significant, and how many studies were left out on average. A fourth preset, "File drawer: only significant published", sets the slider to 100%.
+
+**Why:** the original page shows that a clean sweep is rare when every study is reported. The extension shows the other half of Francis's and Schimmack's argument: selective reporting is what makes a clean sweep common in print.
+
+**The model:**
+- A reported study is significant with probability q = power / (power + (1 - power)(1 - share)).
+- P(published paper reports k significant studies) = q^k. At share 0% this equals power^k; at 100% it is 1.
+- Unreported studies behind k reported ones (on average) = k * h / (1 - h), with h = (1 - power) * share, the chance that a run study is left unreported (the researcher keeps running studies until k are reported).
+- New reference: Rosenthal, R. (1979). The "file drawer problem" and tolerance for null results. *Psychological Bulletin*, 86(3), 638-641. https://doi.org/10.1037/0033-2909.86.3.638 (DOI confirmed; no number used).
+
+**Number check for the extension** (independent check: Python `statistics.NormalDist`, closed form):
+| Settings | Card | Must show |
+|---|---|---|
+| start (d 0.5, n 25, k 5, unreported 0%) | Published paper: all 5 significant / Unreported studies | 1.37% / 0 (same as the original page) |
+| d 0.5, n 25, k 5, unreported 50% | Published paper / Unreported studies | 7.48% / 2 |
+| d 0.5, n 25, k 5, unreported 80% | Published paper / Unreported studies | 30.05% / 4.3 |
+| d 0.5, n 25, k 5, unreported 100% | Published paper / Unreported studies | 100% / 6.8 |
+| d 0.3, n 30, k 6, unreported 80% | Published paper / Unreported studies | 3.63% / 10.2 |

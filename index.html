@@ -116,12 +116,14 @@ const SIM = {
   inputs: [
     { id: "d", label: "True effect size (Cohen's d)", min: 0.1, max: 1.0, step: 0.05, value: 0.5, unit: "", help: "The real standardized difference between the two groups, assumed the same in every study." },
     { id: "n", label: "Participants per group", min: 10, max: 200, step: 5, value: 25, unit: "", help: "Sample size of each group in each study." },
-    { id: "k", label: "Studies reported", min: 2, max: 12, step: 1, value: 5, unit: "", help: "How many studies the paper reports (all of them significant)." }
+    { id: "k", label: "Studies reported", min: 2, max: 12, step: 1, value: 5, unit: "", help: "How many studies the paper reports (all of them significant)." },
+    { id: "u", label: "Non-significant studies left unreported", min: 0, max: 100, step: 5, value: 0, unit: "%", help: "Share of non-significant studies that go in the file drawer. At 100%, only significant studies are published." }
   ],
   presets: [
-    { name: "Modest power, 5 studies", values: { d: 0.5, n: 25, k: 5 }, note: "Illustrative: a medium effect with about 25 per group, typical of small lab studies." },
-    { name: "Well-powered, 5 studies", values: { d: 0.5, n: 65, k: 5 }, note: "Illustrative: the same effect with about 65 per group (power near 80%)." },
-    { name: "Small effect, 6 studies", values: { d: 0.3, n: 30, k: 6 }, note: "Illustrative: a small effect and small samples; six significant results in a row would be very surprising." }
+    { name: "Modest power, 5 studies", values: { d: 0.5, n: 25, k: 5, u: 0 }, note: "Illustrative: a medium effect with about 25 per group, typical of small lab studies." },
+    { name: "Well-powered, 5 studies", values: { d: 0.5, n: 65, k: 5, u: 0 }, note: "Illustrative: the same effect with about 65 per group (power near 80%)." },
+    { name: "Small effect, 6 studies", values: { d: 0.3, n: 30, k: 6, u: 0 }, note: "Illustrative: a small effect and small samples; six significant results in a row would be very surprising." },
+    { name: "File drawer: only significant published", values: { d: 0.5, n: 25, k: 5, u: 100 }, note: "Illustrative: the modest-power paper again, with every non-significant study left unreported." }
   ],
   calculate(p) {
     // 1. Power of one study: noncentrality = d * sqrt(n/2); two-sided test at alpha = .05 (critical z = 1.96).
@@ -131,29 +133,42 @@ const SIM = {
 
     // 2. Probability that ALL k independent studies are significant = power^k, for k = 1..12.
     const ks = range(1, 12, 1);
+    // 2b. Selective reporting: a non-significant study is left unreported with probability share; significant ones
+    //     are always reported. A reported study is then significant with probability q, and a published paper
+    //     reporting k studies shows all k significant with probability q^k (q = 1 when share = 100%).
+    const share = p.u / 100;
+    const q = power / (power + (1 - power) * (1 - share));
     const pAll = [];
+    const pPub = [];
     const criterion = [];
     for (let i = 0; i < ks.length; i++) {
       pAll.push(round(Math.pow(power, ks[i]), 4));
+      pPub.push(round(Math.pow(q, ks[i]), 4));
       criterion.push(0.10);
     }
 
     // 3. The numbers for the cards, for the chosen k.
     const pChosen = Math.pow(power, p.k);
     const oneIn = pChosen > 0 ? Math.round(1 / pChosen) : Infinity;
+    const pSel = Math.pow(q, p.k);
+    const hiddenRate = (1 - power) * share;                      // chance a run study ends up unreported
+    const hidden = p.k * hiddenRate / (1 - hiddenRate);          // average unreported studies behind k reported ones
     return {
-      power, pChosen,
+      power, pChosen, pSel,
       cards: [
         { label: "Power of one study", value: round(power * 100, 1) + "%", note: "chance one study is significant" },
         { label: "All " + p.k + " significant", value: round(pChosen * 100, 2) + "%", note: "power multiplied k times" },
-        { label: "That is about", value: oneIn > 1000000 ? "1 in 1M+" : "1 in " + oneIn, note: "papers with these " + p.k + " studies" }
+        { label: "That is about", value: oneIn > 1000000 ? "1 in 1M+" : "1 in " + oneIn, note: "papers with these " + p.k + " studies" },
+        { label: "Published paper: all " + p.k + " significant", value: round(pSel * 100, 2) + "%", note: "with " + p.u + "% of non-significant studies unreported" },
+        { label: "Unreported studies", value: round(hidden, 1), note: "on average, behind the " + p.k + " reported" }
       ],
       chart: {
         type: "line", title: "Chance that all k studies are significant", xLabel: "Number of studies reported (k)", yLabel: "P(all significant)",
         x: ks, yMin: 0, yMax: 1,
         series: [
           { name: "P(all k significant)", values: pAll },
-          { name: "0.10 (an often-used cut-off, illustrative)", values: criterion }
+          { name: "0.10 (an often-used cut-off, illustrative)", values: criterion },
+          { name: "Published paper, " + p.u + "% of non-significant unreported", values: pPub }
         ]
       }
     };
@@ -161,22 +176,30 @@ const SIM = {
   takeaway(p, r) {
     const pc = round(r.pChosen * 100, 2) + "%";
     const pw = round(r.power * 100, 0) + "%";
+    if (p.u > 0) {
+      const ps = round(r.pSel * 100, 2) + "%";
+      return "With " + pw + " power per study, all " + p.k + " significant is " + pc + " likely when every study is reported; with " + p.u +
+        "% of non-significant studies left unreported, " + ps + " of published " + p.k + "-study papers show a clean sweep" +
+        (r.pChosen < 0.10 && r.pSel >= 0.10 ? ", so the file drawer lifts it above the 10% line." : ".");
+    }
     if (r.pChosen < 0.10) {
       return "With " + pw + " power per study, all " + p.k + " significant is only " + pc + " likely, below 10%: seeing it in print suggests some studies went unreported or were helped along.";
     }
     return "With " + pw + " power per study, all " + p.k + " significant is " + pc + " likely, above 10%: a clean sweep is not suspicious at these settings. Add studies or lower the power to see it become so.";
   },
   methodology: {
-    how: "One study compares two groups of n people with a true standardized difference d. Its power is the chance of p < .05 (two-sided), computed from the noncentrality d*sqrt(n/2) with the normal approximation. If studies are independent and all report their results, the chance that all k are significant is power^k. The chart shows how this falls as k grows; the second line marks 0.10, a convention used here for illustration.",
+    how: "One study compares two groups of n people with a true standardized difference d. Its power is the chance of p < .05 (two-sided), computed from the noncentrality d*sqrt(n/2) with the normal approximation. If studies are independent and all report their results, the chance that all k are significant is power^k. The chart shows how this falls as k grows; the second line marks 0.10, a convention used here for illustration. The third line adds a file drawer: each non-significant study is left unreported with the chosen probability and significant studies are always reported, so a reported study is significant with probability q = power / (power + (1 - power)(1 - share)), and a published paper reporting k studies shows all k significant with probability q^k. At 100% only significant studies are published and every paper is a clean sweep.",
     assumptions: [
       "Every study has the same true effect d and the same n, and studies are independent.",
       "Power uses the normal approximation to the t test (slightly too high for very small n).",
       "Unlike a one-study power calculator, this is about the joint chance across a whole multi-study paper; the model assumes no selective reporting, to show how unlikely a full sweep is without it.",
-      "The 0.10 line is an illustrative threshold, not a result of this simulation."
+      "The 0.10 line is an illustrative threshold, not a result of this simulation.",
+      "File drawer: each non-significant study is unreported independently with the chosen probability, significant studies are always reported, and the researcher keeps running studies until k are reported. The unreported-studies card is the average number left out under this rule."
     ],
     references: [
       "Francis, G. (2012). Too good to be true: Publication bias in two prominent studies from experimental psychology. Psychonomic Bulletin & Review, 19(2), 151-156. https://doi.org/10.3758/s13423-012-0227-9",
-      "Schimmack, U. (2012). The ironic effect of significant results on the credibility of multiple-study articles. Psychological Methods, 17(4), 551-566. https://doi.org/10.1037/a0029487"
+      "Schimmack, U. (2012). The ironic effect of significant results on the credibility of multiple-study articles. Psychological Methods, 17(4), 551-566. https://doi.org/10.1037/a0029487",
+      "Rosenthal, R. (1979). The \"file drawer problem\" and tolerance for null results. Psychological Bulletin, 86(3), 638-641. https://doi.org/10.1037/0033-2909.86.3.638"
     ]
   }
 };
@@ -265,6 +288,9 @@ function render() {
   try { history.replaceState(null, "", "#" + new URLSearchParams(state).toString()); } catch (e) { /* some browsers limit how often this may be called */ }
 }
 
+// Note under the preset buttons while the sliders are at their start values (built from SIM.inputs).
+function startNote() { return SIM.inputs.every(i => state[i.id] === i.value) ? "Start settings: " + SIM.inputs.map(i => i.label + " " + i.value + (i.unit === "%" ? "%" : i.unit ? " " + i.unit : "")).join(", ") + "." : ""; }
+
 function setup() {
   const m = SIM.meta; document.title = m.title;
   $("title").textContent = m.title; $("question").textContent = m.question;
@@ -283,10 +309,11 @@ function setup() {
   $("reset").addEventListener("click", () => {
     SIM.inputs.forEach(inp => { state[inp.id] = inp.value; });
     document.querySelectorAll(".input").forEach(el => { el.querySelector("input").value = state[el.dataset.id]; });
-    document.querySelectorAll(".presets button").forEach(x => x.classList.remove("on")); $("presetNote").textContent = ""; render();
+    document.querySelectorAll(".presets button").forEach(x => x.classList.remove("on")); $("presetNote").textContent = startNote(); render();
   });
   const md = SIM.methodology || {};
   $("method").innerHTML = `<p>${esc(md.how || "")}</p>` + (md.assumptions?.length ? `<p><b>Assumptions</b></p><ul>${md.assumptions.map(a => `<li>${esc(a)}</li>`).join("")}</ul>` : "") + (md.references?.length ? `<p><b>References</b></p><ul>${md.references.map(a => `<li>${esc(a)}</li>`).join("")}</ul>` : "");
+  $("presetNote").textContent = startNote();
   render();
 }
 if (typeof document !== "undefined" && document.getElementById("title")) setup();
