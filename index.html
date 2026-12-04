@@ -163,7 +163,7 @@ const SIM = {
         { label: "Unreported studies", value: round(hidden, 1), note: "on average, behind the " + p.k + " reported" }
       ],
       chart: {
-        type: "line", title: "Chance that all k studies are significant", xLabel: "Number of studies reported (k)", yLabel: "P(all significant)",
+        type: "line", title: "Chance that a paper's k studies are all significant: every study reported vs. published papers", xLabel: "Number of studies reported (k)", yLabel: "P(all significant)",
         x: ks, yMin: 0, yMax: 1,
         series: [
           { name: "P(all k significant)", values: pAll },
